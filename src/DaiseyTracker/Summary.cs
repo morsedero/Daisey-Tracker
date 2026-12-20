@@ -38,7 +38,7 @@ static class Summary
 
         var json = node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         Directory.CreateDirectory(Paths.SummaryDir);
-        File.WriteAllText(PathFor(day), json);
+        AtomicWrite(PathFor(day), json);
 
         // Mirror to the synced cloud folder so the claude.ai dashboard can read it.
         if (Paths.SyncDir() is { } sync)
@@ -47,11 +47,42 @@ static class Summary
             {
                 Directory.CreateDirectory(sync);
                 // One file per PC, so two PCs never overwrite each other; the dashboard adds them up.
-                File.WriteAllText(Path.Combine(sync, $"daisey-{day:yyyy-MM-dd}-{Device}.json"), json);
+                AtomicWrite(Path.Combine(sync, $"daisey-{day:yyyy-MM-dd}-{Device}.json"), json);
             }
             catch (Exception ex) { Paths.LogError("sync", ex); }
         }
         return node;
+    }
+
+    /// <summary>
+    /// Atomic write: temp file in the same folder, verify (size, no NUL bytes, parses as JSON), then rename over the real file.
+    /// If anything fails the old file stays untouched. Plain File.WriteAllText truncates the real file first, so a cloud-sync
+    /// folder (Google Drive for desktop) can upload a half-written file: first 8 KB of text, then zero bytes.
+    /// </summary>
+    public static void AtomicWrite(string path, string json)
+    {
+        var dir = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(dir);
+        var tmp = Path.Combine(dir, "." + Path.GetFileName(path) + "." + Environment.ProcessId + ".tmp");
+        try
+        {
+            var bytes = new System.Text.UTF8Encoding(false).GetBytes(json);
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
+            var back = File.ReadAllBytes(tmp);
+            if (back.Length != bytes.Length || Array.IndexOf(back, (byte)0) >= 0)
+                throw new IOException($"verify failed for {Path.GetFileName(path)}: size {back.Length}/{bytes.Length} or NUL bytes");
+            using (JsonDocument.Parse(back)) { }
+            File.Move(tmp, path, true); // same folder = same volume, replaces in one step
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 
     public static object Compute(Store store, DateTime day)
