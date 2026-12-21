@@ -14,7 +14,7 @@ namespace DaiseyTracker;
 /// </summary>
 static class WorkLog
 {
-    const int Days = 45, Version = 1;
+    const int Days = 45, Version = 2;
     const long JoinMs = 5 * 60_000;      // same company again within 5 min = one sitting
     const long FmodNearMs = 20 * 60_000; // FMOD in front within 20 min of the save, else a teammate's sync wrote the file
     const int MassSave = 40;             // this many files saved in one minute = conversion or sync, not work
@@ -44,7 +44,7 @@ static class WorkLog
         if (!Monitor.TryEnter(Gate)) return;
         try
         {
-            var companies = Companies(Path.Combine(Path.GetDirectoryName(sync)!, "Job Hunt", "jobs.json"));
+            var companies = JobList(Path.GetDirectoryName(sync)!) is { } list ? Companies(list) : null;
             var node = Build(store, Summary.Today, Load(), companies, Saves(FmodFolders(), DateTime.Now.AddDays(-Days)));
             var json = node.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
             Summary.AtomicWrite(Cache, json);
@@ -72,12 +72,13 @@ static class WorkLog
             var key = d.ToString("yyyy-MM-dd");
             var was = old?[key] as JsonObject;
             // jobs.json unreadable right now: keep what past runs found, only refresh FMOD.
-            bool redo = was is null || d >= today.AddDays(-1);
+            bool redo = was?["seen"] is null || d >= today.AddDays(-1); // seen = scanned with the company list in hand
             long start = Ms(d.AddHours(Summary.DayStartHour)), end = Ms(d.AddDays(1).AddHours(Summary.DayStartHour));
             var day = redo && companies is not null ? Jobs(store, start, end, companies) : was?.DeepClone().AsObject() ?? new JsonObject();
             // A file only keeps its last save time, so names found on earlier runs stay.
             Fmod(store, day, was, saves.Where(s => s.At >= start && s.At < end).ToList(), start, end);
-            if (day.Count > 0 || companies is not null) days[key] = day;
+            if (redo && companies is not null) day["seen"] = true;
+            if (day.Count > 0) days[key] = day;
         }
         return new JsonObject
         {
@@ -138,6 +139,22 @@ static class WorkLog
         if (pg.Count > 0)
             o["jobPages"] = new JsonArray(pg.Select(p => (JsonNode)new JsonObject { ["title"] = p.Key, ["min"] = Math.Round(p.Value, 1) }).ToArray());
         return o;
+    }
+
+    static string? _jobList;
+
+    /// <summary>"Job Hunt\jobs.json" in My Drive or up to two folders down (Mor keeps it inside another folder).</summary>
+    public static string? JobList(string drive)
+    {
+        if (_jobList is not null && File.Exists(_jobList)) return _jobList;
+        var level = new List<string> { drive };
+        for (int i = 0; i < 3; i++)
+        {
+            foreach (var d in level)
+                if (Path.Combine(d, "Job Hunt", "jobs.json") is var f && File.Exists(f)) return _jobList = f;
+            level = level.SelectMany(d => { try { return Directory.GetDirectories(d); } catch { return Array.Empty<string>(); } }).ToList();
+        }
+        return null;
     }
 
     /// <summary>Companies in jobs.json that are open, or closed in the last 60 days. Null = file missing or unreadable.</summary>

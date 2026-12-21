@@ -46,7 +46,7 @@ Heartbeat merge: same data as the stream's last event and gap <= 3s extends it, 
 
 `daisey-work-PCNAME.json` in the same Drive folder, every 10 min, last 45 days. For the Progress page's reports. Per day:
 
-- `jobs`: active minutes per company, from window titles naming a company in `My Drive\Job Hunt\jobs.json`.
+- `jobs`: active minutes per company, from window titles naming a company in `Job Hunt\jobs.json` (in My Drive or up to two folders down).
 - `jobPages`: other browser pages with job words in the title (never mail, chat or bank pages).
 - `fmod`: FMOD events and snapshots saved that day while FMOD Studio was in use here. FMOD projects are found up to
   4 levels under the desktop; to set them by hand, list the folders in `%LOCALAPPDATA%\DaiseyTracker\fmod-folders.txt`.
