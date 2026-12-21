@@ -17,6 +17,7 @@ sealed class TrayApp : ApplicationContext
     readonly Timer _update = new() { Interval = 60_000 };
     DateTime _day = Summary.Today;
     DateTime _lastExport = DateTime.MinValue; // export soon after start
+    DateTime _lastWork = DateTime.MinValue;
     bool _updating;
     bool _closed;
 
@@ -65,6 +66,16 @@ sealed class TrayApp : ApplicationContext
             {
                 _lastExport = DateTime.Now;
                 WriteSummary(Summary.Today, quiet: true);
+            }
+            // Work log (applications, FMOD events) for the Progress reports: every 10 min, off the UI thread.
+            if (DateTime.Now - _lastWork >= TimeSpan.FromMinutes(10))
+            {
+                _lastWork = DateTime.Now;
+                _ = Task.Run(() =>
+                {
+                    try { WorkLog.Update(_store); }
+                    catch (Exception ex) { if (!_closed) Paths.LogError("work log", ex); }
+                });
             }
         };
         _midnight.Start();

@@ -185,7 +185,7 @@ static class Summary
         };
     }
 
-    static List<(long S, long E)> Subtract((long S, long E) seg, List<(long S, long E)> holes)
+    internal static List<(long S, long E)> Subtract((long S, long E) seg, List<(long S, long E)> holes)
     {
         var pieces = new List<(long S, long E)> { seg };
         foreach (var h in holes)
